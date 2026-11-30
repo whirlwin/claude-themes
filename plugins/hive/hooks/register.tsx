@@ -268,7 +268,7 @@ function hubLine({ Text }: Ui, hb: Hub, children: number, long: boolean) {
   )
 }
 
-// One line per hive: ● name health · governor · ACMM level · agents up/total · issues/PRs · budget.
+// One line per hive: ● name (ACMM level) health · governor · agents up/total · issues/PRs · budget.
 function line({ Text }: Ui, hv: Hive, long: boolean, nested: boolean) {
   const pad = nested ? '  ' : ''
   if (hv.error) {
@@ -286,17 +286,18 @@ function line({ Text }: Ui, hv: Hive, long: boolean, nested: boolean) {
   return (
     <Text wrap="truncate-end">
       {pad}<Text color={dot(hv)}>●</Text> <Text bold>{label(hv)}</Text>
-      {hv.health !== 'ok' ? <Text color={dot(hv)}> {hv.health}</Text> : null}
-      <Text dimColor> · </Text>{hv.governor}
-      {long && hv.nextKickAt ? <Text dimColor> {clock(hv.nextKickAt)}</Text> : null}
       {hv.acmm !== null ? (
         <Text>
-          <Text dimColor> · </Text>L{hv.acmm}
+          {' '}<Text dimColor>(</Text>L{hv.acmm}
           {long && hv.acmmTarget !== null && hv.acmmTarget !== hv.acmm && hv.acmmAdvise ? (
             <Text dimColor> → L{hv.acmmTarget} {hv.acmmAdvise}</Text>
           ) : null}
+          <Text dimColor>)</Text>
         </Text>
       ) : null}
+      {hv.health !== 'ok' ? <Text color={dot(hv)}> {hv.health}</Text> : null}
+      <Text dimColor> · </Text>{hv.governor}
+      {long && hv.nextKickAt ? <Text dimColor> {clock(hv.nextKickAt)}</Text> : null}
       <Text dimColor> · </Text>{up}/{hv.agents.length}{busy ? <Text color="cyan"> {busy} busy</Text> : null}
       <Text dimColor> · </Text>{issues}i {prs}p
       {hv.budgetPct !== null ? (
