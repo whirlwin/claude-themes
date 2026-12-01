@@ -85,10 +85,17 @@ async function token($: EngineInterface, container: string): Promise<string | nu
 function empty(container: string, port: number | null, error: string | null): Hive {
   return {
     container, port, error, hiveId: names.get(container) ?? container, health: 'unknown', checks: [], governor: '?', nextKickAt: null,
-    acmm: null, acmmTarget: null, acmmAdvise: '', budgetPct: null, budgetOff: false, burnHourly: null, ghRemaining: null,
+    acmm: null, acmmTarget: null, acmmAdvise: '', budgetPct: null, budgetOff: false, diskPct: null, burnHourly: null, ghRemaining: null,
     weekUSD: null, agents: [], repos: [],
     hub: null, heartbeat: null, heartbeatDetail: '',
   }
+}
+
+// "/data 42% used (22.7 GB free of 39.4 GB)" from the data_disk check gives 42.
+function disk(checks: Raw[] | undefined): number | null {
+  const d = (checks ?? []).find(c => c.name === 'data_disk')
+  const m = /(\d+(?:\.\d+)?)%/.exec(str(d?.detail))
+  return m ? Number(m[1]) : null
 }
 
 export function parse(s: Raw, container: string, port: number | null): Hive {
@@ -107,6 +114,7 @@ export function parse(s: Raw, container: string, port: number | null): Hive {
     acmmTarget: num(s.acmmAdvice?.TargetLevel),
     acmmAdvise: str(s.acmmAdvice?.Advise),
     budgetPct: num(b.BUDGET_PCT_USED),
+    diskPct: disk(s.deepHealth?.checks),
     burnHourly: num(b.BURN_RATE_HOURLY),
     ghRemaining: num(s.ghRateLimits?.core?.remaining),
     weekUSD: num(s.fleetRun?.weekUSD),
@@ -254,28 +262,28 @@ const dot = (hv: Hive) =>
 
 type Ui = Pick<ReturnType<EngineInterface['ui']['resolve']>, 'Box' | 'Text'>
 
-// The hub's line: ◆ hub · 2 hives · :3021, the port in the pane only. The
+// The hub's line: ◆ hub · hives: 2 · port: 3021, the port in the pane only. The
 // count is the hives listed under it.
 function hubLine({ Text }: Ui, hb: Hub, children: number, long: boolean) {
-  const port = long && hb.port ? <Text dimColor> · :{hb.port}</Text> : null
+  const port = long && hb.port ? <Text dimColor> · port: {hb.port}</Text> : null
   return (
     <Text wrap="truncate-end">
       <Text color={hb.error ? 'red' : 'green'}>◆</Text> <Text bold>hub</Text>
       {hb.error ? <Text color="red"> {hb.error}</Text> : <Text dimColor> · </Text>}
-      {hb.error ? null : children === 0 ? 'no hives' : `${children} ${children === 1 ? 'hive' : 'hives'}`}
+      {hb.error ? null : `hives: ${children}`}
       {port}
     </Text>
   )
 }
 
-// One line per hive: ● name (ACMM level) health · governor · agents up/total · issues/PRs · budget.
+// One line per hive: ● name (ACMM: L2) health · governor: · agents: up/total · issues: · PRs: · budget: · disk:.
 function line({ Text }: Ui, hv: Hive, long: boolean, nested: boolean) {
   const pad = nested ? '  ' : ''
   if (hv.error) {
     return (
       <Text wrap="truncate-end">
         {pad}<Text color="red">●</Text> <Text bold>{label(hv)}</Text> <Text color="red">{hv.error}</Text>
-        {long && hv.port ? <Text dimColor> :{hv.port}</Text> : null}
+        {long && hv.port ? <Text dimColor> · port: {hv.port}</Text> : null}
       </Text>
     )
   }
@@ -288,7 +296,7 @@ function line({ Text }: Ui, hv: Hive, long: boolean, nested: boolean) {
       {pad}<Text color={dot(hv)}>●</Text> <Text bold>{label(hv)}</Text>
       {hv.acmm !== null ? (
         <Text>
-          {' '}<Text dimColor>(</Text>L{hv.acmm}
+          {' '}<Text dimColor>(ACMM: </Text>L{hv.acmm}
           {long && hv.acmmTarget !== null && hv.acmmTarget !== hv.acmm && hv.acmmAdvise ? (
             <Text dimColor> → L{hv.acmmTarget} {hv.acmmAdvise}</Text>
           ) : null}
@@ -296,25 +304,32 @@ function line({ Text }: Ui, hv: Hive, long: boolean, nested: boolean) {
         </Text>
       ) : null}
       {hv.health !== 'ok' ? <Text color={dot(hv)}> {hv.health}</Text> : null}
-      <Text dimColor> · </Text>{hv.governor}
-      {long && hv.nextKickAt ? <Text dimColor> {clock(hv.nextKickAt)}</Text> : null}
-      <Text dimColor> · </Text>{up}/{hv.agents.length}{busy ? <Text color="cyan"> {busy} busy</Text> : null}
-      <Text dimColor> · </Text>{issues}i {prs}p
+      <Text dimColor> · governor: </Text>{hv.governor}
+      {long && hv.nextKickAt ? <Text dimColor> · next kick: {clock(hv.nextKickAt)}</Text> : null}
+      <Text dimColor> · agents: </Text>{up}/{hv.agents.length}{busy ? <Text color="cyan"> ({busy} busy)</Text> : null}
+      <Text dimColor> · issues: </Text>{issues}
+      <Text dimColor> · PRs: </Text>{prs}
       {hv.budgetPct !== null ? (
         <Text>
-          <Text dimColor> · </Text>
+          <Text dimColor> · budget: </Text>
           {hv.budgetOff ? (
-            <Text dimColor>{Math.round(hv.budgetPct)}% off</Text>
+            <Text dimColor>{Math.round(hv.budgetPct)}% (off)</Text>
           ) : (
             <Text color={level(hv.budgetPct)}>{Math.round(hv.budgetPct)}%</Text>
           )}
-          {long && hv.burnHourly ? <Text dimColor> {compact(hv.burnHourly)}/h</Text> : null}
+          {long && hv.burnHourly ? <Text dimColor> · burn: {compact(hv.burnHourly)} tokens/h</Text> : null}
         </Text>
       ) : hv.budgetOff ? (
-        <Text dimColor> · budget off</Text>
+        <Text dimColor> · budget: off</Text>
       ) : null}
-      {long && hv.weekUSD ? <Text dimColor> · ${hv.weekUSD.toFixed(2)}/wk</Text> : null}
-      {long && hv.port ? <Text dimColor> · :{hv.port}</Text> : null}
+      {hv.diskPct !== null ? (
+        <Text>
+          <Text dimColor> · disk: </Text>
+          <Text color={level(hv.diskPct)}>{Math.round(hv.diskPct)}%</Text>
+        </Text>
+      ) : null}
+      {long && hv.weekUSD ? <Text dimColor> · cost: ${hv.weekUSD.toFixed(2)}/week</Text> : null}
+      {long && hv.port ? <Text dimColor> · port: {hv.port}</Text> : null}
       {nested && hv.heartbeat === 'warn' ? (
         <Text color="yellow" dimColor> · hb⚠{long && hv.heartbeatDetail ? ` ${truncate(hv.heartbeatDetail, 40)}` : ''}</Text>
       ) : null}
@@ -335,12 +350,12 @@ function detail({ Text }: Ui, hv: Hive, nested: boolean) {
           {a.emoji}<Text color={a.paused ? 'yellow' : a.busy === 'busy' ? 'cyan' : undefined}>{a.name}</Text>{' '}
         </Text>
       ))}
-      {off ? `+${off} off` : ''}
+      {off ? `agents off: ${off}` : ''}
       {hv.repos.map(r => (
         <Text>
-          {' │ '}{r.name} {r.issues}i {r.prs}p
-          {r.actionable ? <Text color="cyan"> {r.actionable}↑</Text> : null}
-          {r.held ? <Text color="yellow"> {r.held}⏸</Text> : null}
+          {' │ '}{r.name} issues: {r.issues} PRs: {r.prs}
+          {r.actionable ? <Text color="cyan"> ready: {r.actionable}</Text> : null}
+          {r.held ? <Text color="yellow"> held: {r.held}</Text> : null}
         </Text>
       ))}
       {hv.checks.map(c => <Text color={c.status === 'fail' ? 'red' : 'yellow'}>{' │ '}{c.name}</Text>)}
@@ -378,7 +393,7 @@ function pane(ui: Ui, snap: Snapshot) {
       {snap.hives.length === 0 && snap.hubs.length === 0 ? <Text dimColor>No hive containers in podman.</Text> : null}
       {tree(ui, snap, true)}
       <Text dimColor wrap="truncate-end">
-        updated {clock(snap.at)} · every {POLL_MS / 1000}s · i issues, p PRs, ↑ ready, ⏸ held
+        updated: {clock(snap.at)} · refresh: every {POLL_MS / 1000}s
         {snap.error ? ` · podman: ${snap.error}` : ''}
       </Text>
     </Box>

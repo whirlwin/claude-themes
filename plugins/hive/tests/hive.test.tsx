@@ -25,7 +25,7 @@ const status = (hiveId: string, health: string, repo: string, issues: number, pr
   governor: { mode: hiveId.endsWith('main') ? 'surge' : 'idle', nextKickAt: '2026-11-25T12:46:07Z' },
   // Only acme-main reports its ACMM level; acme-web is an older hive.
   ...(hiveId.endsWith('main') ? { acmmLevel: 2, acmmAdvice: { CurrentLevel: 2, TargetLevel: 3, Advise: 'stay' } } : {}),
-  deepHealth: { status: health, checks: health === 'ok' ? [] : [{ name: 'tokens', status: 'warn', detail: 'zero consumed' }] },
+  deepHealth: { status: health, checks: [{ name: 'data_disk', status: 'pass', detail: '/data 42% used (22.7 GB free of 39.4 GB)' }, ...(health === 'ok' ? [] : [{ name: 'tokens', status: 'warn', detail: 'zero consumed' }])] },
   budget: { BUDGET_PCT_USED: 65.2, BURN_RATE_HOURLY: 38852 },
   agents: [
     { name: 'scanner', emoji: '🔍', state: 'running', busy: 'idle', enabled: true },
@@ -115,11 +115,11 @@ test('finds every hive in podman and asks each with its own token', async ($, on
   expect(seen.panes).toEqual(['open hive'])
   const ui = await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Pane', requestId: 'hive', props: {} as never })
   const text = shown(await ui.drawn())
-  expect(text).toMatch(/acme-main \(L2 → L3 stay\) warning · surge/)
-  expect(text).toMatch(/acme-web · idle/)
-  expect(text).toContain('api 3i 35p 2↑ 1⏸')
+  expect(text).toMatch(/acme-main \(ACMM: L2 → L3 stay\) warning · governor: surge/)
+  expect(text).toMatch(/acme-web · governor: idle/)
+  expect(text).toContain('api issues: 3 PRs: 35 ready: 2 held: 1')
   expect(text).toContain('🔍scanner')
-  expect(text).toContain('+1 off')
+  expect(text).toContain('agents off: 1')
   expect(text).toMatch(/old container stopped/)
   expect(text).not.toContain('kind')
   expect(text).not.toContain('no gateway port')
@@ -137,9 +137,9 @@ test('the spinner keeps the engine line and adds one line per hive', async ($, o
   const ui = await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Spinner', requestId: 'main', props: SPINNER })
   const text = shown(await ui.drawn())
   expect(text).toContain('Baking…')
-  expect(text).toContain('acme-main (L2) warning · surge · 1/2 · 3i 35p · 65%')
-  expect(text).toContain('acme-web · idle · 1/2 · 1i 0p · 65%')
-  expect(text).toContain('◆ hub · 2 hives')
+  expect(text).toContain('acme-main (ACMM: L2) warning · governor: surge · agents: 1/2 · issues: 3 · PRs: 35 · budget: 65% · disk: 42%')
+  expect(text).toContain('acme-web · governor: idle · agents: 1/2 · issues: 1 · PRs: 0 · budget: 65% · disk: 42%')
+  expect(text).toContain('◆ hub · hives: 2')
   expect(text).not.toContain(':3021')
   expect(text.indexOf('◆ hub')).toBeLessThan(text.indexOf('acme-main'))
 })
@@ -151,7 +151,7 @@ test('the pane lists the hub first with its port and not as a hive', async ($, o
   await clock.advance(100)
   const ui = await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Pane', requestId: 'hive', props: {} as never })
   const text = shown(await ui.drawn())
-  expect(text).toContain('◆ hub · 2 hives · :3021')
+  expect(text).toContain('◆ hub · hives: 2 · port: 3021')
   expect(text.indexOf('◆ hub')).toBeLessThan(text.indexOf('acme-main'))
   expect(text.match(/hub/g)).toHaveLength(1)
 })
@@ -188,14 +188,14 @@ test('hives that report to the hub are indented under it, the rest follow uninde
   await start($)
   await clock.advance(100)
   const spinner = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Spinner', requestId: 'main', props: SPINNER })).drawn())
-  expect(spinner).toContain('◆ hub · 1 hive')
-  expect(spinner).toContain('  ● acme-web · idle')
-  expect(spinner).toContain('%● acme-main (L2) warning') // no indent: it follows the hub group
+  expect(spinner).toContain('◆ hub · hives: 1')
+  expect(spinner).toContain('  ● acme-web · governor: idle')
+  expect(spinner).toContain('%● acme-main (ACMM: L2) warning') // no indent: it follows the hub group
   expect(spinner.indexOf('◆ hub')).toBeLessThan(spinner.indexOf('acme-web'))
   expect(spinner.indexOf('acme-web')).toBeLessThan(spinner.indexOf('acme-main'))
   const pane = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Pane', requestId: 'hive', props: {} as never })).drawn())
-  expect(pane).toContain(':3001    🔍scanner') // nested detail: four spaces
-  expect(pane).toContain(':3011  🔍scanner') // top level detail: two spaces
+  expect(pane).toContain('port: 3001    🔍scanner') // nested detail: four spaces
+  expect(pane).toContain('port: 3011  🔍scanner') // top level detail: two spaces
 })
 
 test('hives under the hub are counted and nested in the spinner and the pane', async ($, on) => {
@@ -204,13 +204,13 @@ test('hives under the hub are counted and nested in the spinner and the pane', a
   await start($)
   await clock.advance(100)
   const spinner = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Spinner', requestId: 'main', props: SPINNER })).drawn())
-  expect(spinner).toContain('◆ hub · 2 hives')
-  expect(spinner).toContain('  ● acme-main (L2) warning · surge')
-  expect(spinner).toContain('  ● acme-web · idle')
+  expect(spinner).toContain('◆ hub · hives: 2')
+  expect(spinner).toContain('  ● acme-main (ACMM: L2) warning · governor: surge')
+  expect(spinner).toContain('  ● acme-web · governor: idle')
   expect(spinner.indexOf('◆ hub')).toBeLessThan(spinner.indexOf('acme-web'))
   const pane = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Pane', requestId: 'hive', props: {} as never })).drawn())
-  expect(pane).toContain('◆ hub · 2 hives · :3021')
-  expect(pane).toContain('  ● acme-web · idle')
+  expect(pane).toContain('◆ hub · hives: 2 · port: 3021')
+  expect(pane).toContain('  ● acme-web · governor: idle')
   expect(pane).toContain('    🔍scanner')
   expect(pane).not.toContain('hb⚠')
 })
@@ -224,7 +224,7 @@ test('a hub_url that is remote or on another port is not a local hub', async ($,
   await start($)
   await clock.advance(100)
   const spinner = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Spinner', requestId: 'main', props: SPINNER })).drawn())
-  expect(spinner).toContain('◆ hub · no hives')
+  expect(spinner).toContain('◆ hub · hives: 0')
   expect(spinner).toContain('● acme-web')
   expect(spinner).not.toContain('  ● acme-web')
 })
@@ -240,7 +240,7 @@ test('a hive whose hub does not accept its beat is marked and toasts once', asyn
   await clock.advance(15_000)
   expect(seen.toasts.filter(t => t.includes('heartbeat'))).toEqual(['acme-main heartbeat to hive-hub not accepted'])
   const spinner = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Spinner', requestId: 'main', props: SPINNER })).drawn())
-  expect(spinner).toMatch(/ {2}● acme-main \(L2\) warning · surge.* · hb⚠/)
+  expect(spinner).toMatch(/ {2}● acme-main \(ACMM: L2\) warning · governor: surge.* · hb⚠/)
   expect(spinner).not.toContain('hub answered 403')
   const pane = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Pane', requestId: 'hive', props: {} as never })).drawn())
   expect(pane).toContain('hb⚠ hub answered 403')
@@ -253,7 +253,7 @@ test('with no hub container the hives stay flat', async ($, on) => {
   await clock.advance(100)
   const spinner = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Spinner', requestId: 'main', props: SPINNER })).drawn())
   expect(spinner).not.toContain('◆')
-  expect(spinner).toContain('● acme-main (L2) warning')
+  expect(spinner).toContain('● acme-main (ACMM: L2) warning')
   expect(spinner).not.toContain('  ● ')
   const pane = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Pane', requestId: 'hive', props: {} as never })).drawn())
   expect(pane).not.toContain('◆')
@@ -267,10 +267,10 @@ test('a hive shows its ACMM level, and the pane its target and advice', async ($
   await start($)
   await clock.advance(100)
   const spinner = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Spinner', requestId: 'main', props: SPINNER })).drawn())
-  expect(spinner).toContain('acme-main (L2) warning · surge · 1/2')
+  expect(spinner).toContain('acme-main (ACMM: L2) warning · governor: surge · agents: 1/2')
   expect(spinner).not.toContain('→')
   const pane = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Pane', requestId: 'hive', props: {} as never })).drawn())
-  expect(pane).toMatch(/acme-main \(L2 → L3 stay\) warning · surge \S+ · 1\/2/)
+  expect(pane).toMatch(/acme-main \(ACMM: L2 → L3 stay\) warning · governor: surge · next kick: \S+ · agents: 1\/2/)
 })
 
 test('a hive without ACMM fields has no level segment', async ($, on) => {
@@ -279,9 +279,9 @@ test('a hive without ACMM fields has no level segment', async ($, on) => {
   await start($)
   await clock.advance(100)
   const spinner = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Spinner', requestId: 'main', props: SPINNER })).drawn())
-  expect(spinner).toContain('acme-web · idle · 1/2 · 1i 0p · 65%')
+  expect(spinner).toContain('acme-web · governor: idle · agents: 1/2 · issues: 1 · PRs: 0 · budget: 65% · disk: 42%')
   const pane = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Pane', requestId: 'hive', props: {} as never })).drawn())
-  expect(pane).toMatch(/acme-web · idle \S+ · 1\/2/)
+  expect(pane).toMatch(/acme-web · governor: idle · next kick: \S+ · agents: 1\/2/)
 })
 
 const spent = (): Record<string, unknown> => ({
@@ -297,11 +297,11 @@ test('a bypassed budget shows dim as off and raises no exhausted toast', async (
   await clock.advance(15_000)
   expect(seen.toasts.filter(t => t.includes('budget'))).toEqual([])
   const spinner = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Spinner', requestId: 'main', props: SPINNER })).drawn())
-  expect(spinner).toContain('acme-main (L2) warning · surge · 1/2 · 3i 35p · 104% off')
-  expect(spinner).toContain('acme-web · idle · 1/2 · 1i 0p · 65%')
-  expect(spinner).not.toContain('65% off')
+  expect(spinner).toContain('acme-main (ACMM: L2) warning · governor: surge · agents: 1/2 · issues: 3 · PRs: 35 · budget: 104% (off) · disk: 42%')
+  expect(spinner).toContain('acme-web · governor: idle · agents: 1/2 · issues: 1 · PRs: 0 · budget: 65% · disk: 42%')
+  expect(spinner).not.toContain('budget: 65% (off)')
   const pane = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Pane', requestId: 'hive', props: {} as never })).drawn())
-  expect(pane).toContain('104% off 39k/h')
+  expect(pane).toContain('budget: 104% (off) · burn: 39k tokens/h')
 })
 
 test('a bypassed budget the hive does not report shows as budget off', async ($, on) => {
@@ -311,7 +311,7 @@ test('a bypassed budget the hive does not report shows as budget off', async ($,
   await start($)
   await clock.advance(100)
   const spinner = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Spinner', requestId: 'main', props: SPINNER })).drawn())
-  expect(spinner).toContain('3i 35p · budget off')
+  expect(spinner).toContain('PRs: 35 · budget: off · disk: 42%')
 })
 
 test('a failing budget-ignore endpoint leaves the hive as it was', async ($, on) => {
@@ -322,7 +322,7 @@ test('a failing budget-ignore endpoint leaves the hive as it was', async ($, on)
   expect(seen.toasts).toContain('acme-main budget exhausted')
   expect(seen.toasts.filter(t => t.includes('HTTP'))).toEqual([])
   const spinner = shown(await (await $.ui.mount({ plugin: 'hive', surface: 'terminal', component: 'Spinner', requestId: 'main', props: SPINNER })).drawn())
-  expect(spinner).toContain('acme-main (L2) warning · surge · 1/2 · 3i 35p · 104%')
+  expect(spinner).toContain('acme-main (ACMM: L2) warning · governor: surge · agents: 1/2 · issues: 3 · PRs: 35 · budget: 104% · disk: 42%')
   expect(spinner).not.toContain('off')
   expect(spinner).not.toContain('HTTP 500')
 })

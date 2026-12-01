@@ -2,29 +2,32 @@
 
 A Claude Code mod that shows every [Hive Commons](https://github.com/hivecommons/hive)
 hive running on your machine. While Claude works, each hive gets one line under
-the spinner: health, governor mode, agents up, open issues and PRs, and how
-much of the token budget is spent.
+the spinner, every number with its label: health, governor mode, agents up,
+open issues and PRs, how much of the token budget is spent, and how full the
+hive's `/data` disk is.
 
 ![One line per hive under the spinner, nested under the local hub](docs/demo.gif)
 
 ```
-◆ hub · 2 hives
-  ● acme-main (L2) warning · surge · 2/16 1 busy · 6i 78p · 12%
-  ● acme-web (L2) · idle · 1/16 · 1i 0p · 65%
+◆ hub · hives: 2
+  ● acme-main (ACMM: L2) warning · governor: surge · agents: 2/16 (1 busy) · issues: 6 · PRs: 78 · budget: 12% · disk: 42%
+  ● acme-web (ACMM: L2) · governor: idle · agents: 1/16 · issues: 1 · PRs: 0 · budget: 65% · disk: 42%
 ```
 
 `/hive` opens a pane with two lines per hive: the same line plus the next
 governor kick, burn rate, cost this week and port, then the running agents,
-each repo with its issues, PRs, ready (↑) and held (⏸) work, and any health
+each repo with its issues, PRs, ready and held work, and any health
 check that is not passing. The pane also opens by itself while a conversation
 is still empty, and closes at your next prompt.
 
-`(L2)` after the hive's name is its ACMM level; a hive that does not
+`(ACMM: L2)` after the hive's name is its ACMM level; a hive that does not
 report one shows no level. In the pane the parentheses also hold the level the hive's
-advice aims for and the advice itself, `(L2 → L3 stay)`, when that target is
-another level. A hive whose budgets are bypassed (read from its
-`/api/budget-ignore`) shows its budget dim as `63% off`, or `budget off` when
-it reports no budget, and never toasts that its budget ran out.
+advice aims for and the advice itself, `(ACMM: L2 → L3 stay)`, when that target is
+another level. `budget:` is the share of the hive's token budget spent, and
+`disk:` how full `/data` is, from the hive's `data_disk` health check; both turn
+yellow at 75% and red at 90%. A hive whose budgets are bypassed (read from its
+`/api/budget-ignore`) shows its budget dim as `budget: 63% (off)`, or
+`budget: off` when it reports no budget, and never toasts that its budget ran out.
 
 A toast and a status line entry say when a hive stops answering, a health
 check fails or a budget runs out. Each toasts once until it clears. Warnings

@@ -17,6 +17,7 @@ export type Hive = {
   acmmAdvise: string // the advice itself, such as stay; '' without one
   budgetPct: number | null
   budgetOff: boolean // budgets bypassed on the hive, from /api/budget-ignore
+  diskPct: number | null // /data use, from the data_disk health check
   burnHourly: number | null
   ghRemaining: number | null
   weekUSD: number | null
